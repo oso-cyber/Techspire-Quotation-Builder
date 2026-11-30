@@ -213,6 +213,7 @@ export interface Quote {
   totalCents: number
   createdAt: string
   createdBy?: string
+  createdById?: string
   exportedFilename: string
 }
 
@@ -717,11 +718,20 @@ export function filterQuoteHistory(quotes: Quote[], search: string, status: stri
   })
 }
 
-export function filterMyQuotes(quotes: Quote[], creator: string, search: string, status: string, issueDateFrom = '', issueDateTo = '') {
+export function filterMyQuotes(
+  quotes: Quote[],
+  creator: string,
+  search: string,
+  status: string,
+  issueDateFrom = '',
+  issueDateTo = '',
+  ownerId?: string,
+) {
   const owner = creator.trim()
-  return owner
-    ? filterQuoteHistory(quotes, search, status, owner, issueDateFrom, issueDateTo)
-    : []
+  const owned = quotes.filter((quote) => quote.createdById
+    ? ownerId !== undefined && quote.createdById === ownerId
+    : Boolean(owner) && quote.createdBy?.trim() === owner)
+  return filterQuoteHistory(owned, search, status, ALL_HISTORY_CREATORS, issueDateFrom, issueDateTo)
 }
 
 export function missingClientFields(client: Client) {

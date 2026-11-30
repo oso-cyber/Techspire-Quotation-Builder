@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { canAccessSection, loadUsers, saveUsers, USER_PRESET_LOCKED_PAGES } from "./auth";
+import { canAccessSection, completeInitialSetup, getSessionUserId, hasCompletedInitialSetup, loadUsers, saveUsers, SESSION_IDLE_MS, setSessionUserId, USER_PRESET_LOCKED_PAGES } from "./auth";
 
 let values: Map<string, string>;
 
@@ -20,6 +20,35 @@ it("seeds all three accounts without a shared password", () => {
   expect(users).toHaveLength(3);
   expect(users.every((user) => user.password === "")).toBe(true);
   expect(users.every((user) => user.role === "admin")).toBe(true);
+  expect(hasCompletedInitialSetup(users)).toBe(false);
+});
+
+it("keeps setup closed after restart even if an account has no password", () => {
+  const accounts = loadUsers().map((user, index) => ({ ...user, password: `private-${index}-password` }));
+  completeInitialSetup(accounts);
+  saveUsers(accounts.map((user, index) => index === 1 ? { ...user, password: "" } : user));
+  setSessionUserId(accounts[0].id);
+
+  const reloaded = loadUsers();
+  expect(hasCompletedInitialSetup(reloaded)).toBe(true);
+  expect(reloaded[0].password).toBe(accounts[0].password);
+  expect(getSessionUserId()).toBe(accounts[0].id);
+});
+
+it("resumes a session until 30 minutes after its most recent activity", () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+  try {
+    setSessionUserId("nishan-gounder");
+    now.mockReturnValue(1_000_000 + SESSION_IDLE_MS - 1);
+    expect(getSessionUserId()).toBe("nishan-gounder");
+    setSessionUserId("nishan-gounder");
+    now.mockReturnValue(1_000_000 + SESSION_IDLE_MS * 2 - 2);
+    expect(getSessionUserId()).toBe("nishan-gounder");
+    now.mockReturnValue(1_000_000 + SESSION_IDLE_MS * 2 - 1);
+    expect(getSessionUserId()).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it("clears unclaimed legacy temporary passwords for first-run setup", () => {
@@ -45,6 +74,7 @@ it("preserves passwords already configured by users", () => {
   saveUsers(configuredUsers);
 
   expect(loadUsers()).toEqual(configuredUsers.map((user) => ({ ...user, lockedPages: [] })));
+  expect(hasCompletedInitialSetup([])).toBe(true);
 });
 
 it("migrates existing non-admin seeded accounts to the confirmed admin preset", () => {

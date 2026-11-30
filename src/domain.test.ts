@@ -404,6 +404,9 @@ describe('quotation calculations', () => {
     expect(filterQuoteHistory([draft, legacy], 'network', 'All statuses', ALL_HISTORY_CREATORS)).toEqual([draft, legacy])
     expect(filterMyQuotes([draft, legacy], 'Nishan Gounder', '', 'All statuses')).toEqual([draft])
     expect(filterMyQuotes([draft, legacy], ' ', '', 'All statuses')).toEqual([])
+    const assigned = { ...draft, createdBy: 'Imported display name', createdById: 'entra-object-id' }
+    const sameNameOtherOwner = { ...assigned, id: 'history-3', createdById: 'another-object-id' }
+    expect(filterMyQuotes([assigned, sameNameOtherOwner], '', '', 'All statuses', '', '', 'entra-object-id')).toEqual([assigned])
     const cancelled = { ...draft, status: 'Cancelled' as const }
     const outsideRange = { ...cancelled, issueDate: '2026-11-21' }
     const differentCreator = { ...cancelled, createdBy: 'Another creator' }

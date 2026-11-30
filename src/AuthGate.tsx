@@ -1,6 +1,8 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
+  completeInitialSetup,
   getSessionUserId,
+  hasCompletedInitialSetup,
   loadUsers,
   saveUsers,
   setSessionUserId,
@@ -8,7 +10,7 @@ import {
 } from "./auth";
 import "./auth.css";
 
-type Props = { children: (user: UserProfile, users: UserProfile[], onSaveUsers: (users: UserProfile[]) => void) => ReactNode };
+type Props = { children: (user: UserProfile, users: UserProfile[], onSaveUsers: (users: UserProfile[]) => void, identityManaged?: boolean) => ReactNode };
 type PasswordPair = { password: string; confirmation: string };
 
 function initials(name: string) {
@@ -30,7 +32,44 @@ export default function AuthGate({ children }: Props) {
     () => users.find((user) => user.id === sessionId) || null,
     [sessionId, users],
   );
-  const needsInitialSetup = users.some((user) => !user.password && !user.mustChangePassword);
+  const [setupComplete, setSetupComplete] = useState(() => hasCompletedInitialSetup(users));
+  const setupUsers = users.filter((user) => user.role === "admin" && !user.password && !user.mustChangePassword);
+  const needsInitialSetup = !setupComplete && setupUsers.length > 0;
+
+  useEffect(() => {
+    if (!sessionId) return;
+
+    function checkSession() {
+      if (getSessionUserId() === sessionId) return true;
+      setSessionId(null);
+      setProfileOpen(false);
+      setPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setError("Your session ended. Sign in to continue.");
+      return false;
+    }
+
+    function recordActivity(event: Event) {
+      if (event.isTrusted && sessionId && checkSession()) setSessionUserId(sessionId);
+    }
+
+    const activityEvents = ["pointerdown", "keydown", "input", "wheel", "drop"];
+    for (const event of activityEvents) window.addEventListener(event, recordActivity, true);
+    window.addEventListener("focus", checkSession);
+    window.addEventListener("storage", checkSession);
+    document.addEventListener("visibilitychange", checkSession);
+    const interval = window.setInterval(checkSession, 1000);
+    checkSession();
+
+    return () => {
+      for (const event of activityEvents) window.removeEventListener(event, recordActivity, true);
+      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("storage", checkSession);
+      document.removeEventListener("visibilitychange", checkSession);
+      window.clearInterval(interval);
+    };
+  }, [sessionId]);
 
   function updateUser(next: UserProfile) {
     const nextUsers = users.map((user) => user.id === next.id ? next : user);
@@ -54,6 +93,7 @@ export default function AuthGate({ children }: Props) {
     }
     setError("");
     setSessionUserId(match.id);
+    setPassword("");
     setSessionId(match.id);
   }
 
@@ -66,7 +106,7 @@ export default function AuthGate({ children }: Props) {
 
   function finishInitialSetup(event: FormEvent) {
     event.preventDefault();
-    const passwords = users.map((user) => setupPasswords[user.id] ?? { password: "", confirmation: "" });
+    const passwords = setupUsers.map((user) => setupPasswords[user.id] ?? { password: "", confirmation: "" });
     if (passwords.some(({ password }) => password.length < 8)) {
       setError("Choose a password of at least 8 characters for every account.");
       return;
@@ -75,17 +115,22 @@ export default function AuthGate({ children }: Props) {
       setError("Each account's password and confirmation must match.");
       return;
     }
-    if (new Set(passwords.map(({ password }) => password)).size !== users.length) {
+    if (new Set(passwords.map(({ password }) => password)).size !== setupUsers.length) {
       setError("Use a different password for each account.");
       return;
     }
-    const configuredUsers = users.map((user, index) => ({
-      ...user,
-      password: passwords[index].password,
-      mustChangePassword: false,
-    }));
-    saveUsers(configuredUsers);
+    const configuredUsers = users.map((user) => setupUsers.includes(user)
+      ? { ...user, password: setupPasswords[user.id].password, mustChangePassword: false }
+      : user);
+    try {
+      completeInitialSetup(configuredUsers);
+    } catch {
+      setError("Could not save the account passwords on this computer. Try again.");
+      return;
+    }
     setUsers(configuredUsers);
+    setSetupComplete(true);
+    setSetupPasswords({});
     setError("");
   }
 
@@ -114,7 +159,7 @@ export default function AuthGate({ children }: Props) {
         <div className="auth-brand"><span>ts</span><div><strong>TECHSPIRE IT</strong><small>QUOTATION BUILDER</small></div></div>
         <div className="auth-heading"><small>FIRST-TIME SETUP</small><h1>Create account passwords</h1><p>Set a separate password for each person. These are saved on this computer.</p></div>
         <form onSubmit={finishInitialSetup} className="auth-form">
-          {users.map((user) => {
+          {setupUsers.map((user) => {
             const fields = setupPasswords[user.id] ?? { password: "", confirmation: "" };
             return <fieldset className="account-password-set" key={user.id}>
               <legend>{user.fullName} <span>({user.username})</span></legend>
@@ -169,7 +214,7 @@ export default function AuthGate({ children }: Props) {
       </button>
       <button className="session-signout" onClick={() => { setSessionUserId(null); setSessionId(null); }}>Sign out</button>
     </div>
-    {children(currentUser, users, updateUsers)}
+    {children(currentUser, users, updateUsers, false)}
     {profileOpen && <ProfileDialog user={currentUser} onSave={(next) => { updateUser(next); setProfileOpen(false); }} onClose={() => setProfileOpen(false)} />}
   </div>;
 }
