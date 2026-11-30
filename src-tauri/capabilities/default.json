@@ -10,6 +10,16 @@
     "dialog:allow-open",
     "dialog:allow-message",
     "dialog:allow-save",
+    "oauth:allow-cancel",
+    "oauth:allow-start",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://login.microsoftonline.com/**"
+        }
+      ]
+    },
     "fs:allow-read-file",
     "fs:allow-write-file",
     "fs:allow-download-write",

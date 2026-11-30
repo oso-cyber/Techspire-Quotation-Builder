@@ -112,7 +112,8 @@ it('upgrades a legacy SQLite database and keeps catalogue and quote pricing thro
     },
     issueDate: '2026-11-18', validUntil: '2099-11-19', discountType: 'none', discountValue: 0,
     notes: '', terms: [], subtotalCents: 300_000, discountCents: 0, vatCents: 45_000,
-    totalCents: 345_000, createdAt: '2026-11-18T00:00:00.000Z', createdBy: 'Praveen Gounder', exportedFilename: '',
+    totalCents: 345_000, createdAt: '2026-11-18T00:00:00.000Z', createdBy: 'Praveen Gounder',
+    createdById: 'entra-object-id', exportedFilename: '',
   }
   await saveCatalogueItem(item)
   const product = { ...item, id: 'package-only', name: 'Package-only product', monthlyCents: 20_000 }

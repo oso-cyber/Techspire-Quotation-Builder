@@ -190,3 +190,30 @@ export function UsersPage({
     <p className="users-security-note">Accounts and permissions are stored locally on this computer. This local app does not provide server-enforced authentication.</p>
   </>;
 }
+
+export function EntraUsersPage() {
+  return <>
+    <div className="page-heading">
+      <div>
+        <div className="eyebrow">ACCESS CONTROL</div>
+        <h1>Users &amp; permissions</h1>
+        <p>Accounts and application roles are managed in Microsoft Entra.</p>
+      </div>
+    </div>
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Manage access in Entra</h2>
+          <p>Assign users or groups to the Techspire Quotation API enterprise application.</p>
+        </div>
+      </div>
+      <p>Use the Entra app roles to control access:</p>
+      <ul>
+        <li><strong>admin</strong> — full application access and administration.</li>
+        <li><strong>sales_manager</strong> — sales manager access.</li>
+        <li><strong>user</strong> — standard application access.</li>
+      </ul>
+      <p className="users-security-note">Passwords and role assignments are not stored in this app.</p>
+    </section>
+  </>;
+}

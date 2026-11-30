@@ -6,6 +6,13 @@ import { referenceIneoMono300SeriesPackage, referenceIneoMonoAdditionalPackage, 
 import { ADDITIONAL_PAYMENT_PLANS } from './paymentPlans'
 import sqlWasm from 'sql.js/dist/sql-wasm.wasm?url&inline'
 import { DEFAULT_ORDERING_TERMS, DEFAULT_SETTINGS, today, type AppData, type CompanySettings, type Quote, type QuoteTemplate } from './domain'
+import {
+  deleteRemoteQuoteTemplate,
+  getRemoteDataSnapshot,
+  importRemoteData,
+  saveRemoteCatalogue,
+  saveRemoteRecord,
+} from './remoteData'
 
 const DATABASE_KEY = 'techspire-quotation-builder.sqlite'
 
@@ -80,6 +87,10 @@ const schema = `
 
 function isTauri() {
   return '__TAURI_INTERNALS__' in window
+}
+
+function isRemoteDesktop() {
+  return isTauri() && Boolean(import.meta.env.VITE_API_BASE_URL?.trim())
 }
 
 function request<T>(request: IDBRequest<T>): Promise<T> {
@@ -388,7 +399,7 @@ function appDataFromRows(
     clientId: String(row.client_id),
     clientSnapshot: JSON.parse(String(row.client_snapshot)),
     lines: JSON.parse(String(row.lines_json)),
-    ...JSON.parse(String(row.offer_options_json ?? '{}')) as Pick<Quote, 'primaryOptionName' | 'alternatives' | 'details'>,
+    ...JSON.parse(String(row.offer_options_json ?? '{}')) as Pick<Quote, 'primaryOptionName' | 'alternatives' | 'details' | 'createdById'>,
     pricing: row.pricing_json ? JSON.parse(String(row.pricing_json)) as Quote['pricing'] : undefined,
     issueDate: String(row.issue_date),
     validUntil: String(row.valid_until),
@@ -436,7 +447,7 @@ function appDataFromRows(
   return { clients, catalogue, quotations, packages, templates, quoteTemplates, settings }
 }
 
-export async function loadAppData(): Promise<AppData> {
+export async function loadLocalAppData(): Promise<AppData> {
   const db = await getDatabase()
   const [clients, catalogue, quotations, packages, templates, quoteTemplates, settings] = await Promise.all([
     selectRows(db, 'SELECT * FROM clients ORDER BY name'),
@@ -450,9 +461,21 @@ export async function loadAppData(): Promise<AppData> {
   const data = appDataFromRows(clients, catalogue, quotations, packages, templates, quoteTemplates, settings)
   if (data.settings.preparedBy === 'Vijay Naidoo') {
     data.settings = { ...data.settings, preparedBy: 'Praveen Naidoo' }
-    await saveSettings(data.settings)
+    await execute(db, 'UPDATE settings SET json = ? WHERE id = 1', [JSON.stringify(data.settings)])
+    await persist(db)
   }
   return data
+}
+
+export async function loadAppData(): Promise<AppData> {
+  if (isRemoteDesktop()) {
+    const snapshot = await getRemoteDataSnapshot()
+    if (!snapshot.initialized) {
+      throw new Error('The shared workspace has not been initialized by an administrator.')
+    }
+    return snapshot.data
+  }
+  return loadLocalAppData()
 }
 
 function enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
@@ -477,6 +500,7 @@ function clientValues(client: AppData['clients'][number]) {
 }
 
 export async function saveClient(client: AppData['clients'][number]) {
+  if (isRemoteDesktop()) return saveRemoteRecord('clients', client.id, client)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(db, insertClient, clientValues(client))
@@ -488,11 +512,12 @@ function encodeItemDetails({ imageDataUrl, featureItemIds, productGroup }: AppDa
   return JSON.stringify({ imageDataUrl, featureItemIds, productGroup })
 }
 
-function encodeOfferOptions({ primaryOptionName, alternatives, details }: Quote) {
-  return JSON.stringify({ primaryOptionName, alternatives, details })
+function encodeOfferOptions({ primaryOptionName, alternatives, details, createdById }: Quote) {
+  return JSON.stringify({ primaryOptionName, alternatives, details, createdById })
 }
 
 export async function saveCatalogueItem(item: AppData['catalogue'][number]) {
+  if (isRemoteDesktop()) return saveRemoteRecord('catalogue', item.id, item)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(
@@ -520,6 +545,7 @@ export async function saveCatalogueItem(item: AppData['catalogue'][number]) {
 }
 
 export async function saveCatalogueItems(items: AppData['catalogue']) {
+  if (isRemoteDesktop()) return saveRemoteCatalogue(items)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(db, 'BEGIN TRANSACTION')
@@ -556,6 +582,7 @@ export async function saveCatalogueItems(items: AppData['catalogue']) {
 }
 
 export async function saveQuote(quote: Quote) {
+  if (isRemoteDesktop()) return saveRemoteRecord('quotations', quote.id, quote)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(
@@ -605,6 +632,7 @@ export async function saveQuote(quote: Quote) {
 }
 
 export async function saveSettings(settings: CompanySettings) {
+  if (isRemoteDesktop()) return saveRemoteRecord('settings', 'default', settings)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(db, 'INSERT OR REPLACE INTO settings (id,json) VALUES (?,?)', [
@@ -630,6 +658,7 @@ function encodePackage({ items, category, imageDataUrl }: AppData['packages'][nu
 }
 
 export async function savePackage(item: AppData['packages'][number]) {
+  if (isRemoteDesktop()) return saveRemoteRecord('packages', item.id, item)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(db, 'INSERT OR REPLACE INTO packages (id,name,description,items_json) VALUES (?,?,?,?)', [
@@ -643,6 +672,7 @@ export async function savePackage(item: AppData['packages'][number]) {
 }
 
 export async function saveTemplate(item: AppData['templates'][number]) {
+  if (isRemoteDesktop()) return saveRemoteRecord('templates', item.id, item)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(
@@ -662,6 +692,7 @@ export async function saveTemplate(item: AppData['templates'][number]) {
 }
 
 export async function saveQuoteTemplate(item: QuoteTemplate) {
+  if (isRemoteDesktop()) return saveRemoteRecord('quoteTemplates', item.id, item)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(
@@ -678,6 +709,7 @@ export async function saveQuoteTemplate(item: QuoteTemplate) {
 }
 
 export async function deleteQuoteTemplate(id: string) {
+  if (isRemoteDesktop()) return deleteRemoteQuoteTemplate(id)
   return enqueueWrite(async () => {
     const db = await getDatabase()
     await execute(db, 'DELETE FROM quote_templates WHERE id = ?', [id])
@@ -786,6 +818,10 @@ export async function restoreDatabase(bytes: Uint8Array) {
         rows(restored, 'SELECT * FROM quote_templates'),
         rows(restored, 'SELECT json FROM settings WHERE id = 1'),
       )
+      if (isRemoteDesktop()) {
+        await importRemoteData(data)
+        return
+      }
       const backend = await getDatabase()
       if (backend.kind === 'browser') {
         await persistDatabase(restored)

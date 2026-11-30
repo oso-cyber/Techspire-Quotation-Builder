@@ -9,7 +9,7 @@ import { SettingsPage } from './SettingsPage'
 import { quotationReport, reportTypes, type ReportType } from './quotationReports'
 import { quotationWorkbook } from './quotationWorkbook'
 import { canAccessSection, type UserProfile } from './auth'
-import { UsersPage } from './UsersPage'
+import { EntraUsersPage, UsersPage } from './UsersPage'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   Archive,
@@ -190,10 +190,11 @@ function statusTone(status: QuoteStatus) {
   return `status status-${status.toLowerCase()}`
 }
 
-function App({ currentUser, users, onSaveUsers }: {
+function App({ currentUser, users, onSaveUsers, identityManaged }: {
   currentUser: UserProfile
   users: UserProfile[]
   onSaveUsers: (users: UserProfile[]) => void
+  identityManaged: boolean
 }) {
   const [data, setData] = useState<AppData | null>(null)
   const [section, setSection] = useState<Section>('dashboard')
@@ -317,6 +318,7 @@ function App({ currentUser, users, onSaveUsers }: {
       totalCents: 0,
       createdAt: new Date().toISOString(),
       createdBy: currentUser.fullName,
+      createdById: currentUser.id,
       exportedFilename: '',
     })
     setSection('builder')
@@ -350,6 +352,7 @@ function App({ currentUser, users, onSaveUsers }: {
       totalCents: 0,
       createdAt: new Date().toISOString(),
       createdBy: currentUser.fullName,
+      createdById: currentUser.id,
       exportedFilename: '',
     }
     setActiveQuoteId(null)
@@ -363,6 +366,7 @@ function App({ currentUser, users, onSaveUsers }: {
     setQuote({
       ...createQuoteFromTemplate(template, quoteNumber(data, quote), data.clients, data.settings),
       createdBy: currentUser.fullName,
+      createdById: currentUser.id,
     })
     setSection('builder')
   }
@@ -391,6 +395,7 @@ function App({ currentUser, users, onSaveUsers }: {
       validUntil: dateAfter(today(), data.settings.validityDays),
       createdAt: new Date().toISOString(),
       createdBy: currentUser.fullName,
+      createdById: currentUser.id,
       exportedFilename: '',
     })
     setActiveQuoteId(null)
@@ -902,7 +907,7 @@ function App({ currentUser, users, onSaveUsers }: {
       <div className="app-loading">
         <div className="brand-mark">ts</div>
         <strong>TECHSPIRE IT</strong>
-        <span>Opening your local quotation workspace…</span>
+        <span>Opening your quotation workspace…</span>
       </div>
     )
   }
@@ -914,9 +919,10 @@ function App({ currentUser, users, onSaveUsers }: {
   const filteredQuotes = filterQuoteHistory(data.quotations, search, historyFilter, historyCreatorFilter, historyDateRange.from, historyDateRange.to)
   const ownerName = currentUser.fullName.trim()
   const hasUniqueOwnerName = users.filter((user) => user.fullName.trim() === ownerName).length === 1
-  const myQuotes = hasUniqueOwnerName ? filterMyQuotes(data.quotations, ownerName, '', 'All statuses') : []
+  const legacyOwnerName = hasUniqueOwnerName ? ownerName : ''
+  const myQuotes = filterMyQuotes(data.quotations, legacyOwnerName, '', 'All statuses', '', '', currentUser.id)
   const myQuoteCount = myQuotes.length
-  const filteredMyQuotes = filterMyQuotes(myQuotes, ownerName, myQuotesSearch, myQuotesFilter, myQuotesDateRange.from, myQuotesDateRange.to)
+  const filteredMyQuotes = filterMyQuotes(myQuotes, legacyOwnerName, myQuotesSearch, myQuotesFilter, myQuotesDateRange.from, myQuotesDateRange.to, currentUser.id)
   const errorAlert = error && (
     <div className="alert alert-error" role="alert">
       <ShieldCheck size={17} /><span>{error}</span>
@@ -931,7 +937,7 @@ function App({ currentUser, users, onSaveUsers }: {
           <span className="brand-mark">ts</span>
           <span className="brand-copy"><strong>TECHSPIRE IT</strong><small>QUOTATION BUILDER</small></span>
         </button>
-        <div className="workspace-pill"><span className="workspace-dot" /> Local workspace <ChevronDown size={14} /></div>
+        <div className="workspace-pill"><span className="workspace-dot" /> {identityManaged ? 'Shared workspace' : 'Local workspace'} <ChevronDown size={14} /></div>
         <nav className="nav-list" aria-label="Main navigation">
           {(['main', 'manage', 'system'] as const).map((group) => {
             const entries = navigation.filter((item) => item.group === group && canAccessSection(currentUser, item.section))
@@ -1156,7 +1162,11 @@ function App({ currentUser, users, onSaveUsers }: {
 
           {section === 'settings' && canAccessSection(currentUser, 'settings') && <SettingsPage settings={data.settings} onSave={saveSettingsForm} />}
           {section === 'backup' && canAccessSection(currentUser, 'backup') && <BackupPage onExport={exportBackup} onImport={importBackup} />}
-          {section === 'users' && currentUser.role === 'admin' && <UsersPage users={users} currentUserId={currentUser.id} onSaveUsers={onSaveUsers} />}
+          {section === 'users' && currentUser.role === 'admin' && (
+            identityManaged
+              ? <EntraUsersPage />
+              : <UsersPage users={users} currentUserId={currentUser.id} onSaveUsers={onSaveUsers} />
+          )}
         </div>
       </main>
 

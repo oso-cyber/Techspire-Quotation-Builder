@@ -1,6 +1,6 @@
 # Techspire IT Quotation Builder
 
-Offline-first quotation builder for Techspire IT (Pty) Ltd. The desktop app uses React, TypeScript, Vite and Tauri 2. The Windows desktop app stores its SQLite database in the current Windows user's application configuration folder, so catalogue items, packages and quotations remain available after closing and reopening the app and are independent of browser data. When running in a regular browser, a separate SQLite database is persisted in that browser's IndexedDB for development and smoke testing.
+Quotation builder for Techspire IT (Pty) Ltd. The desktop app uses React, TypeScript, Vite and Tauri 2. With the API configured, the Windows desktop app signs in with Entra and reads and writes shared SQL data through the server API. Existing desktop SQLite data is retained for the first import and local backup. When running in a regular browser, a separate SQLite database is persisted in that browser's IndexedDB for development and smoke testing.
 
 ## Requirements
 
@@ -34,12 +34,41 @@ npm run dev
 
 The browser version is for development only. It has a separate SQLite database in that browser's IndexedDB; it does not share products, packages or quotations with the Windows desktop app. Use the app's Backup & restore page to transfer data between them.
 
+## Server API and shared SQL workspace
+
+The .NET 10 API stores shared app data in SQL Server and requires `ConnectionStrings__Techspire`, `Entra__TenantId`, and `Entra__ApiClientId` environment settings. Configure the API app registration to issue v2 access tokens (`api.requestedAccessTokenVersion: 2`). The API rejects any database other than `TechspireQuotationBuilder`, requires encrypted SQL connections with certificate validation enabled, and requires Entra access tokens with the `access_as_user` scope and one of the `admin`, `sales_manager`, or `user` app roles.
+
+Before starting the API, run [schema.sql](./server/Techspire.Api/schema.sql) in SQL Server Management Studio against `TechspireQuotationBuilder`. It creates the shared data table and `TechspireApiRuntimeRole`. Add the dedicated SQL database user used by the API to that role, for example:
+
+```sql
+USE [TechspireQuotationBuilder];
+ALTER ROLE TechspireApiRuntimeRole ADD MEMBER [TechspireApiUser];
+```
+
+The runtime account needs only the table permissions granted by the script; do not run the API as a SQL administrator. Keep its connection string in the API host's protected environment or secret store.
+
+The Tauri desktop sign-in uses the system browser and the registered native redirect URI `http://localhost`; it uses PKCE and does not require a client secret. Copy `.env.example` to `.env.local` and set `VITE_API_BASE_URL` to the final API HTTPS origin. The desktop app checks the API certificate and rejects non-HTTPS API URLs outside local development.
+
+When an administrator first signs in and the SQL workspace is empty, the app previews and offers to import the current desktop's local data. The import is admin-only and SQL rejects it unless the shared table is empty. The local SQLite database is retained as a backup. Imported historical quotations are assigned to the importing administrator for access control while retaining their original displayed creator. Standard users can load and change their own quotations; administrators and sales managers can view and manage all quotations. Clients, catalogue items, packages and company settings are shared; catalogue and company settings can only be changed by administrators or sales managers. Backup export downloads a snapshot of the shared workspace; restoring into the desktop's connected workspace uses the same admin-only, empty-workspace import and never replaces existing shared data.
+
+Keep the API bound to loopback during testing; do not expose it to the LAN until API HTTPS is configured with a certificate trusted by each desktop. Do not reuse the SQL Server certificate or its private key for API HTTPS. Set the tenant and API app client IDs from the Entra registrations, and supply the SQL connection string through the API host's protected environment or secret store:
+
+```powershell
+$env:Entra__TenantId = "<tenant-id>"
+$env:Entra__ApiClientId = "<API-app-client-id>"
+$env:ASPNETCORE_URLS = "http://127.0.0.1:5080"
+dotnet run --project server\Techspire.Api
+```
+
+Check `http://127.0.0.1:5080/health/database`. A successful response is `{"status":"healthy"}`; a failed check returns HTTP 503 with a generic status, while the detailed failure is written to the API host's logs. Protected `/api/data` routes require an active identity-bound API session. `/api/data/import` is admin-only and empty-workspace-only. API sessions expire after 30 minutes without activity and are cleared when the API restarts. HTTPS is not yet configured; do not expose the API to desktop clients until it is.
+
 ## Verification
 
 ```powershell
 npm run build
 npm test
 npm run lint
+dotnet test server\Techspire.Api.Tests
 ```
 
 The calculation regression test includes the supplied reference quote’s expected subtotal of R371,180.00, VAT of R55,677.00 and total of R426,857.00.

@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+/server/Techspire.Api/bin/
+/server/Techspire.Api/obj/
 /dist-desktop-debug/
 /dist-permissions/
 /Techspire-Quotation-Builder.exe

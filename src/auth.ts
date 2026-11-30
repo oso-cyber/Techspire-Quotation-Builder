@@ -19,7 +19,11 @@ export type UserProfile = {
 
 const USERS_KEY = "techspire-auth-users-v1";
 const SESSION_KEY = "techspire-auth-session-v1";
+export const SESSION_IDLE_MS = 30 * 60 * 1000;
+const SETUP_COMPLETE_KEY = "techspire-auth-setup-complete-v1";
 export const USER_PRESET_LOCKED_PAGES: Section[] = ["packages", "settings"];
+export const SALES_MANAGER_PRESET_LOCKED_PAGES: Section[] = ["packages", "settings"];
+export const ENTRA_USER_PRESET_LOCKED_PAGES: Section[] = ["catalogue", "packages", "settings"];
 
 const seededUsers: UserProfile[] = [
   {
@@ -61,12 +65,16 @@ export function loadUsers(): UserProfile[] {
   try {
     const stored = JSON.parse(localStorage.getItem(USERS_KEY) || "null") as UserProfile[] | null;
     if (Array.isArray(stored) && stored.length) {
+      const setupComplete = hasCompletedInitialSetup(stored);
+      if (setupComplete && localStorage.getItem(SETUP_COMPLETE_KEY) !== "true") {
+        localStorage.setItem(SETUP_COMPLETE_KEY, "true");
+      }
       const migrated = stored.map((user) =>
         (() => {
           const isSeed = seededUsers.some(({ id }) => id === user.id);
           const role: UserRole = user.role === "admin" || (isSeed && !Array.isArray(user.lockedPages))
             ? "admin" : "user";
-          const resetLegacyPassword = isSeed && user.mustChangePassword && !user.temporaryPasswordIssued;
+          const resetLegacyPassword = !setupComplete && isSeed && user.mustChangePassword && !user.temporaryPasswordIssued;
           return {
             ...user,
             password: resetLegacyPassword ? "" : user.password ?? "",
@@ -81,7 +89,8 @@ export function loadUsers(): UserProfile[] {
       if (JSON.stringify(migrated) !== JSON.stringify(stored)) {
         localStorage.setItem(USERS_KEY, JSON.stringify(migrated))
       }
-      if (migrated.some((user) => !user.password)) {
+      const sessionId = getSessionUserId();
+      if (!sessionId || !migrated.some((user) => user.id === sessionId && user.password)) {
         localStorage.removeItem(SESSION_KEY)
       }
 
@@ -95,6 +104,16 @@ export function loadUsers(): UserProfile[] {
   return seededUsers.map((user) => ({ ...user }));
 }
 
+export function hasCompletedInitialSetup(users: UserProfile[]) {
+  return localStorage.getItem(SETUP_COMPLETE_KEY) === "true"
+    || users.some((user) => user.role === "admin" && user.password && !user.mustChangePassword);
+}
+
+export function completeInitialSetup(users: UserProfile[]) {
+  saveUsers(users);
+  localStorage.setItem(SETUP_COMPLETE_KEY, "true");
+}
+
 export function canAccessSection(user: UserProfile, section: Section) {
   if (section === "users" || section === "history" || section === "backup") return user.role === "admin";
   return user.role === "admin" || !(user.lockedPages ?? USER_PRESET_LOCKED_PAGES).includes(section);
@@ -105,10 +124,21 @@ export function saveUsers(users: UserProfile[]) {
 }
 
 export function getSessionUserId(): string | null {
-  return localStorage.getItem(SESSION_KEY);
+  const stored = localStorage.getItem(SESSION_KEY);
+  if (!stored) return null;
+  try {
+    const { id, lastActivity } = JSON.parse(stored);
+    const age = Date.now() - lastActivity;
+    if (typeof id === "string" && Number.isFinite(lastActivity) && age >= 0 && age < SESSION_IDLE_MS) {
+      return id;
+    }
+  } catch {
+    // Older sessions have no activity timestamp and require sign-in.
+  }
+  return null;
 }
 
 export function setSessionUserId(id: string | null) {
-  if (id) localStorage.setItem(SESSION_KEY, id);
+  if (id) localStorage.setItem(SESSION_KEY, JSON.stringify({ id, lastActivity: Date.now() }));
   else localStorage.removeItem(SESSION_KEY);
 }
